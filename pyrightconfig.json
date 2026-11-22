@@ -1,0 +1,19 @@
+{
+  "typeCheckingMode": "off",
+  "executionEnvironments": [
+    {
+      "root": "backend",
+      "extraPaths": [
+        "backend",
+        "backend/venv/Lib/site-packages"
+      ]
+    },
+    {
+      "root": "desktop",
+      "extraPaths": [
+        "desktop",
+        "desktop/venv/Lib/site-packages"
+      ]
+    }
+  ]
+}
