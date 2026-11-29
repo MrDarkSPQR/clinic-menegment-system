@@ -2,7 +2,7 @@ from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 import models
 from database import engine
-from routers import patients, appointments, sync, clinics, doctors
+from routers import patients, appointments, sync, clinics, doctors, auth, licenses
 
 models.Base.metadata.create_all(bind=engine)
 
@@ -37,3 +37,5 @@ app.include_router(appointments.router)
 app.include_router(sync.router)
 app.include_router(clinics.router)
 app.include_router(doctors.router)
+app.include_router(auth.router)
+app.include_router(licenses.router)
