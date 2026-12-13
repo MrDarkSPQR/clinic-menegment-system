@@ -45,9 +45,9 @@ class MainWindow(QMainWindow):
         main_layout.addLayout(top_bar)
 
         self.tabs = QTabWidget()
-        self.appointments_tab = AppointmentsTab()
+        self.appointments_tab = AppointmentsTab(self.current_user)
         self.tabs.addTab(self.appointments_tab, "Розклад прийомів")
-        self.patients_tab = PatientsTab()
+        self.patients_tab = PatientsTab(self.current_user)
         self.tabs.addTab(self.patients_tab, "База пацієнтів")
         main_layout.addWidget(self.tabs)
         self.tabs.currentChanged.connect(self.on_tab_changed)
