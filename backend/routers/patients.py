@@ -2,6 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 import models, schemas
 from database import get_db
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
 
 router = APIRouter(prefix="/patients", tags=["Patients"])
 
@@ -57,3 +60,71 @@ def get_patient_visit_history(patient_uuid: str, db: Session = Depends(get_db)):
         .order_by(models.Appointment.appointment_date.desc())
         .all()
     )
+
+_OTP_STORE: dict[str, dict] = {}
+OTP_TTL_SECONDS = 300
+OTP_MAX_ATTEMPTS = 5
+
+
+@router.post("/auth/request-code", response_model=schemas.PatientCodeResponse)
+def request_patient_code(payload: schemas.PatientCodeRequest, db: Session = Depends(get_db)):
+    try:
+        normalized = schemas.normalize_ua_phone(payload.phone_number)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    patient = db.query(models.Patient).filter(models.Patient.phone_number == normalized).first()
+    if not patient:
+        raise HTTPException(status_code=404, detail="Пацієнта з таким номером ще немає в базі")
+
+    code = str(secrets.randbelow(9000) + 1000)
+    _OTP_STORE[normalized] = {
+        "code": code,
+        "expires_at": datetime.now(timezone.utc) + timedelta(seconds=OTP_TTL_SECONDS),
+        "attempts": 0,
+    }
+    print(f"[DEMO SMS] {normalized} -> код підтвердження: {code}")
+
+    return schemas.PatientCodeResponse(
+        message="Код надіслано",
+        demo_code=code,
+        expires_in_sec=OTP_TTL_SECONDS,
+    )
+
+
+@router.post("/auth/verify-code", response_model=schemas.PatientVisitsVerifiedResponse)
+def verify_patient_code(payload: schemas.PatientCodeVerify, db: Session = Depends(get_db)):
+    try:
+        normalized = schemas.normalize_ua_phone(payload.phone_number)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    entry = _OTP_STORE.get(normalized)
+    if not entry:
+        raise HTTPException(status_code=400, detail="Спочатку запросіть код підтвердження")
+
+    if datetime.now(timezone.utc) > entry["expires_at"]:
+        _OTP_STORE.pop(normalized, None)
+        raise HTTPException(status_code=400, detail="Термін дії коду минув. Запросіть новий")
+
+    clean_code = payload.code.strip()
+    if not hmac.compare_digest(entry["code"].encode("utf-8"), clean_code.encode("utf-8")):
+        entry["attempts"] += 1
+        if entry["attempts"] >= OTP_MAX_ATTEMPTS:
+            _OTP_STORE.pop(normalized, None)
+            raise HTTPException(status_code=429, detail="Забагато невірних спроб. Запросіть новий код")
+        left = OTP_MAX_ATTEMPTS - entry["attempts"]
+        raise HTTPException(status_code=401, detail=f"Невірний код. Залишилось спроб: {left}")
+
+    _OTP_STORE.pop(normalized, None)
+    patient = db.query(models.Patient).filter(models.Patient.phone_number == normalized).first()
+    if not patient:
+        raise HTTPException(status_code=404, detail="Пацієнта не знайдено")
+
+    appointments = (
+        db.query(models.Appointment)
+        .filter(models.Appointment.patient_uuid == patient.uuid)
+        .order_by(models.Appointment.appointment_date.desc())
+        .all()
+    )
+    return schemas.PatientVisitsVerifiedResponse(patient=patient, appointments=appointments)

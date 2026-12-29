@@ -142,3 +142,22 @@ class LicenseStatusResponse(BaseModel):
     is_active: bool
     days_left: int
     message: str
+
+class PatientCodeRequest(BaseModel):
+    phone_number: str = Field(..., min_length=10, max_length=20)
+
+
+class PatientCodeResponse(BaseModel):
+    message: str
+    demo_code: str
+    expires_in_sec: int
+
+
+class PatientCodeVerify(BaseModel):
+    phone_number: str = Field(..., min_length=10, max_length=20)
+    code: str = Field(..., min_length=4, max_length=6)
+
+
+class PatientVisitsVerifiedResponse(BaseModel):
+    patient: PatientResponse
+    appointments: list[AppointmentResponse]

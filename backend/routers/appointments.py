@@ -9,12 +9,45 @@ router = APIRouter(prefix="/appointments", tags=["Appointments"])
 
 @router.post("/", response_model=schemas.AppointmentResponse)
 def create_appointment(appointment: schemas.AppointmentCreate, db: Session = Depends(get_db)):
+    clinic = db.query(models.Clinic).filter(models.Clinic.uuid == appointment.clinic_uuid).first()
+    if not clinic:
+        raise HTTPException(status_code=404, detail="Клініку не знайдено")
+
+    doctor = db.query(models.Doctor).filter(models.Doctor.uuid == appointment.doctor_uuid).first()
+    if not doctor or doctor.clinic_uuid != clinic.uuid:
+        raise HTTPException(status_code=404, detail="Лікаря не знайдено в обраній клініці")
+
+    patient = db.query(models.Patient).filter(models.Patient.uuid == appointment.patient_uuid).first()
+    if not patient:
+        raise HTTPException(status_code=404, detail="Пацієнта не знайдено")
+
+    normalized_date = appointment.appointment_date.replace("T", " ")[:16]
+    try:
+        new_dt = datetime.strptime(normalized_date, "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Некоректний формат дати (очікується YYYY-MM-DD HH:MM)")
+
+    day_prefix = normalized_date[:10]
+    existing_appointments = db.query(models.Appointment).filter(
+        models.Appointment.doctor_uuid == appointment.doctor_uuid,
+        models.Appointment.appointment_date.like(f"{day_prefix}%"),
+        models.Appointment.status.notin_(["rejected", "cancelled"]),
+    ).all()
+
+    for existing in existing_appointments:
+        try:
+            existing_dt = datetime.strptime(existing.appointment_date.replace("T", " ")[:16], "%Y-%m-%d %H:%M")
+        except ValueError:
+            continue
+        if abs((existing_dt - new_dt).total_seconds()) < 900:
+            raise HTTPException(status_code=409, detail="Цей 15-хвилинний слот у лікаря вже зайнятий")
+
     db_appointment = models.Appointment(
         uuid=appointment.uuid or models.generate_uuid(),
         clinic_uuid=appointment.clinic_uuid,
         patient_uuid=appointment.patient_uuid,
         doctor_uuid=appointment.doctor_uuid,
-        appointment_date=appointment.appointment_date,
+        appointment_date=normalized_date,
         status=appointment.status,
     )
     db.add(db_appointment)
